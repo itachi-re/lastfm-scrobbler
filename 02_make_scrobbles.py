@@ -11,6 +11,8 @@ line, any of these styles:
     mr. kitty - 0 angel x10
     alumina by nightmare x7        # "title by artist"
     #57 x3                         # library id from library.csv / step 1
+                                   # (ids change on every re-scan; "#57 x3  # Artist - Title"
+                                   #  lines written by 01b are checked against that name)
     kalafina - magia               # no count = 1 play
 
 Matching ignores case, accents and punctuation, and allows partial names.
@@ -130,8 +132,50 @@ def resolve(lib, artist, title, lib_id):
     return best[1], None
 
 
+def fold(s):
+    s = unicodedata.normalize("NFKC", s or "")
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+def closest(lib, name, n=5):
+    ranked = sorted(lib, key=lambda r: -sim(name, f'{r["artist"]} {r["title"]}'))[:n]
+    return "\n".join(f'      #{r["id"]}  {r["artist"]} - {r["title"]}  [{r["album"]}]' for r in ranked)
+
+
+def resolve_recorded(lib, lib_id, name, album=None):
+    """Resolve a row that was saved as (id, "Artist - Title"[, album]).
+
+    ids are just the position in library.csv and are renumbered every time
+    01_scan_library.py runs, so an id only counts while that row still has the
+    saved name. Otherwise the track is looked up by name.
+    Returns (row, remapped, error).
+    """
+    want = fold(name)
+    full = lambda r: fold(f'{r["artist"]} - {r["title"]}')
+    album_ok = lambda r: not album or not album.strip() or fold(album) == fold(r["album"])
+
+    hit = next((r for r in lib if r["id"] == lib_id), None)
+    if hit and full(hit) == want and album_ok(hit):
+        return hit, False, None
+
+    cands = [r for r in lib if full(r) == want]
+    narrowed = [r for r in cands if album_ok(r)]
+    pool = narrowed or cands
+    if len(pool) == 1:
+        return pool[0], True, None
+    show = lambda rs: "\n".join(f'      #{r["id"]}  {r["artist"]} - {r["title"]}  [{r["album"]}]' for r in rs[:5])
+    if len(pool) > 1:
+        return None, False, "same artist/title on several albums, set the album or use #id:\n" + show(pool)
+    return None, False, ("not in library.csv any more (renamed, retagged or removed?). "
+                         "Closest:\n" + closest(lib, name))
+
+
 def iter_plays(path):
-    """Yield (label, artist, title, lib_id, count). count is None if unparseable."""
+    """Yield (label, artist, title, lib_id, count, recorded).
+
+    count is None if unparseable. recorded is (name, album) when the file also
+    says which song the id was written for, so a stale id can be caught.
+    """
     p = Path(path)
     if p.suffix.lower() == ".csv":  # spreadsheet from 01b_pick_plays.py --template
         with open(p, encoding="utf-8-sig", newline="") as f:
@@ -139,19 +183,23 @@ def iter_plays(path):
                 raw = (row.get("plays") or "").strip()
                 if raw in ("", "0"):
                     continue
-                label = f"row {n} ({row.get('artist', '')} - {row.get('title', '')})"
+                a, t = (row.get("artist") or "").strip(), (row.get("title") or "").strip()
+                label = f"row {n} ({a} - {t})"
+                recorded = (f"{a} - {t}", row.get("album")) if a and t else None
                 try:
-                    yield label, "", "", int(row["id"]), int(float(raw))
+                    yield label, "", "", int(row["id"]), int(float(raw)), recorded
                 except (KeyError, ValueError):
-                    yield label, "", "", None, None
+                    yield label, "", "", None, None, None
         return
     for n, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw.strip()
         if not line or (line.startswith("#") and not re.match(r"#\d", line)):
             continue  # blank line or "# comment"
+        cm = re.search(r"\s+#(?!\d)\s*(.*)$", line)  # trailing "  # Artist - Title" written by 01b
         line = re.sub(r"\s+#(?!\d).*$", "", line)  # trailing "  # comment"
         artist, title, lib_id, count = parse_line(line)
-        yield f"line {n}: '{raw.strip()}'", artist, title, lib_id, count
+        recorded = (cm.group(1).strip(), None) if cm and lib_id is not None and " - " in cm.group(1) else None
+        yield f"line {n}: '{raw.strip()}'", artist, title, lib_id, count, recorded
 
 
 def parse_time(s):
@@ -185,14 +233,19 @@ def main():
         sys.exit("Use only one of --start, --end, --days-ago, --date.")
 
     lib = load_library(args.library)
-    playlist, problems = [], []
-    for label, artist, title, lib_id, count in iter_plays(args.plays_file):
+    playlist, problems, remapped = [], [], []
+    for label, artist, title, lib_id, count, recorded in iter_plays(args.plays_file):
         if count is None:
             problems.append(f"{label}: could not read id/plays")
             continue
         if count == 0:
             continue
-        row, err = resolve(lib, artist, title, lib_id)
+        if recorded and lib_id is not None:
+            row, moved, err = resolve_recorded(lib, lib_id, *recorded)
+            if moved:
+                remapped.append(f'{label} -> #{row["id"]}')
+        else:
+            row, err = resolve(lib, artist, title, lib_id)
         if err:
             problems.append(f"{label}: {err}")
             continue
@@ -206,6 +259,11 @@ def main():
         sys.exit(1)
     if not playlist:
         sys.exit("plays file is empty.")
+    if remapped:
+        print(f"\nNote: {len(remapped)} row(s) had an id that no longer matches library.csv "
+              "(it was re-scanned); matched by artist/title instead:", file=sys.stderr)
+        for r in remapped:
+            print("  " + r, file=sys.stderr)
 
     if not args.no_shuffle:
         random.Random(args.seed).shuffle(playlist)
