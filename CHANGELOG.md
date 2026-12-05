@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Plays could be credited to the wrong songs after the library was re-scanned. The `id` in `plays-template.csv` (and in `#id xN` lines of `plays.txt`) is only a song's position in `library.csv`, and `01_scan_library.py` renumbers it on every run, so a template filled in before a re-scan pointed at neighbouring songs: one song's count landed on the song next to it, and songs you never played were scrobbled. `02_make_scrobbles.py` now checks each recorded id against the row's artist and title (and album, for the template). If they no longer agree, it finds the song by name and prints which rows it moved. A song that was renamed, retagged or removed since the file was made stops the run with the closest candidates, and nothing is written, instead of being guessed.
+
+### Changed
+- `02_make_scrobbles.py`: `#id xN  # Artist - Title` lines in `plays.txt`, the format `01b_pick_plays.py` writes, are verified against the name in the comment. A hand-written `#id xN` with no name cannot be checked and is still taken as is.
+- README: the template section no longer says sorting is safe "because each row carries its own id". It now explains that ids change on every scan and how step 2 handles that, and the troubleshooting table has a row for `not in library.csv any more`.
+- Scrobbles already submitted from a mismatched template stay on Last.fm. Delete them in your Last.fm library before sending a corrected build, or you will have duplicates.
+
 ## [261125] - 2026-11-25
 
 Scheduling and reliability. Nothing here breaks the 261117 workflow: every new
