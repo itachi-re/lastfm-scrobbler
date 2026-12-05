@@ -264,7 +264,7 @@ Three ways. All of them leave unlisted songs at 0.
 python3 01b_pick_plays.py --template
 ```
 
-Open `plays-template.csv` in LibreOffice or Excel (Numbers works on macOS). Every song is there with a `plays` column of zeros; type a number next to each song you played. Sorting and filtering are fine, because each row carries its own `id`.
+Open `plays-template.csv` in LibreOffice or Excel (Numbers works on macOS). Every song is there with a `plays` column of zeros; type a number next to each song you played. Sorting and filtering are fine, because each row carries its own `id`. The `id` is just the song's position in `library.csv`, and `01_scan_library.py` renumbers it on every run. Step 2 therefore checks each row's `id` against its artist and title, and if they no longer agree it finds the song by name instead (and prints which rows it moved). A song that was renamed, retagged or removed since the template was made is reported, never guessed: regenerate the template or fix that row.
 
 When you save, choose **CSV UTF-8** (LibreOffice: Text CSV, UTF-8, comma-separated; Numbers: File, Export To, CSV, text encoding Unicode UTF-8). Do not save as `.ods` or `.xlsx`, and do not use plain "CSV", or Japanese titles get mangled and step 2 can't read the file. If the `id` column shows `###`, the column is too narrow: widen it (display only).
 
@@ -289,7 +289,7 @@ Running it again loads your existing `plays.txt`; `--fresh` ignores it.
 boa - duvet x5
 mr. kitty - 0angel x10
 alumina by nightmare x7      # "title by artist" also works
-#57 x3                       # exact, by library id
+#57 x3                       # exact, by library id (ids change on every re-scan)
 kalafina - magia             # no count means 1 play
 # lines starting with "# " are comments
 ```
@@ -534,6 +534,7 @@ On a phone, the interactive picker (`python 01b_pick_plays.py`) or a hand-writte
 | `library.csv not found` | Run `01_scan_library.py` first |
 | `WARNING: N track(s) have no artist tag` | Fix the tags in your tagger, then scan again |
 | `not found` or `ambiguous` in step 2 | Use a more specific name, or `#id` from `library.csv`. The error lists candidates |
+| `not in library.csv any more` in step 2 | The song was renamed, retagged or removed after the template/plays file was made. Fix that row, or regenerate with `01b_pick_plays.py --template` |
 | Romanized title doesn't match (`alumina` vs `アルミナ`) | Use `#id xN`, or type the title as it is tagged |
 | Japanese titles show as `????` in the spreadsheet | Reopen the file as UTF-8 and save as **CSV UTF-8**, not `.ods` or `.xlsx` |
 | `###` in the spreadsheet | The column is too narrow. Widen it; the data is fine |
